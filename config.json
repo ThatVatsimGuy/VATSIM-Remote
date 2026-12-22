@@ -1,0 +1,6 @@
+{
+  "repository": "ThatVatsimGuy/VATSIM-Remote",
+  "appUrl": "https://thatvatsimguy.github.io/VATSIM-Remote/",
+  "relayUrl": "wss://vatsim-remote-relay.thatatcguy.workers.dev",
+  "updateKey": "MCowBQYDK2VwAyEArVJyjaIKo5xYV5eTLTNcQ3yBf2nm5E2PnfViWoFwOf8="
+}

@@ -1,0 +1,36 @@
+name: Prepare release
+# Started by hand. Makes a DRAFT that only the owner can see.
+# Nobody can download it until you open the draft on GitHub and press "Publish release".
+on:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: release
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: choco install nsis -y --no-progress
+      - run: npm run package
+      - name: Install, update and uninstall for real
+        shell: powershell
+        run: ./windows/smoke-test.ps1 -Setup "$PWD\dist\VATSIM-Remote-Setup.exe"
+      - name: Checksum and signature
+        run: node scripts/make-release.mjs
+        env: { UPDATE_SIGNING_KEY: "${{ secrets.UPDATE_SIGNING_KEY }}" }
+      - name: Create the draft
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag already exists. Raise the version, or delete the old draft."; exit 1; fi
+          gh release create "$tag" dist/release/* --draft --target "$GITHUB_SHA" --title "VATSIM Remote ${tag#v}" --notes-file dist/notes.md
+          echo "Draft $tag is waiting for your approval on the Releases page." >> "$GITHUB_STEP_SUMMARY"

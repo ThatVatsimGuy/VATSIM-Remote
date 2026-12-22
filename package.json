@@ -1,0 +1,42 @@
+{
+  "name": "vatsim-remote",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "check": "tsc && tsc -p relay",
+    "build": "npm run check && vite build && node build.mjs",
+    "build:pages": "vite build --mode pages",
+    "start": "node app/server.mjs",
+    "test": "node --import tsx --test test/remote.test.ts test/relay.test.ts",
+    "package": "node scripts/package.mjs",
+    "configure": "node scripts/configure.mjs",
+    "relay:login": "wrangler login",
+    "relay:deploy": "node scripts/deploy-relay.mjs",
+    "update-key": "node scripts/make-update-key.mjs"
+  },
+  "dependencies": {
+    "jsqr": "^1.4.0",
+    "qrcode-generator": "^2.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "esbuild": "^0.28.2",
+    "selfsigned": "^5.5.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "wrangler": "^4.176.2"
+  }
+}

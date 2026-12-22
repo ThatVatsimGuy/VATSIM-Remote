@@ -1,0 +1,14 @@
+{
+  "name": "vatsim-remote-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  // Only encrypted traffic passes through, and none of it is logged.
+  "observability": { "enabled": false },
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // At most 30 new connections a minute from one internet address.
+  "ratelimits": [{ "name": "CONNECT_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
+  "vars": { "APP_ORIGINS": "" }
+}

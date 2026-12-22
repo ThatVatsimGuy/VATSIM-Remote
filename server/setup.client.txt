@@ -1,0 +1,116 @@
+const $ = (id) => document.getElementById(id);
+const text = {
+  notPaired: ['Not paired yet', 'bad'],
+  offline: ['Paired. Start vPilot to connect.', ''],
+  certificateChanged: ['Handoff\'s security certificate has changed. Pair again only if you reinstalled Handoff.', 'bad'],
+  online: ['Connected', 'ok'],
+};
+let rePair = false, checking = false, opened = false;
+let codeEnds = 0, expired = false;
+function countdown() {
+  if (!codeEnds) return;
+  const left = Math.max(0, Math.ceil((codeEnds - Date.now()) / 1000));
+  $('relayExpiry').textContent = left ? `Works once. Expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Expired';
+}
+const minutes = (t) => `Works once, for ${Math.max(1, Math.ceil((t - Date.now()) / 60000))} more min.`;
+async function post(url, body, errorId) {
+  $(errorId).textContent = '';
+  let ok = false;
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    ok = r.ok;
+    if (!ok) $(errorId).textContent = (await r.json()).error;
+  } catch { /* refresh() reports that the service is not running */ }
+  await refresh();
+  return ok;
+}
+async function refresh() {
+  let s;
+  try { s = await (await fetch('/api/state')).json(); $('down').textContent = ''; }
+  catch { $('down').textContent = 'VATSIM Remote is not running. Double-click its icon on your desktop. If it is updating, wait a moment. This page will reconnect by itself.'; return; }
+  const state = s.status.handoff;
+  const paired = state === 'online' || state === 'offline';
+  const old = s.status.pluginVersion && !s.status.supported;
+  const ready = paired && !old && s.phones.length + s.relayPhones.length > 0;
+  $('title').textContent = ready ? 'You\'re all set' : 'VATSIM Remote setup';
+  $('sub').textContent = ready ? 'You can close this page. VATSIM Remote keeps running in the background.' : 'Pair vPilot and your iPhone. You only do this once.';
+
+  $('updateBox').hidden = !s.update.available;
+  if (s.update.available) { $('updateTitle').textContent = `Version ${s.update.available.version} is ready`; $('notes').href = s.update.available.notes; }
+  $('update').disabled = s.update.busy; $('update').textContent = s.update.busy ? 'Downloading\u2026' : 'Update now';
+  $('version').textContent = `Version ${s.version}`;
+  $('check').hidden = !s.update.enabled;
+  $('checkResult').textContent = checking ? 'Checking\u2026' : s.update.error ?? (s.update.checked && !s.update.available ? 'Up to date.' : '');
+
+  const h = s.handoffSetup;
+  const needsHandoff = !!h && !h.installed && !paired;
+  $('installBody').hidden = !needsHandoff;
+  if (needsHandoff) $('installHelp').textContent = !h.vpilot ? 'vPilot was not found. Install vPilot and open it once. This page will notice.'
+    : h.running ? 'VATSIM Remote uses Handoff, a free vPilot plugin. Close vPilot to install it. Closing vPilot ends any VATSIM session.'
+    : 'VATSIM Remote uses Handoff, a free vPilot plugin by sushiat. This downloads it from GitHub, checks it and opens its installer.';
+  $('installHandoff').disabled = !h?.vpilot || h.running || s.installingHandoff;
+  $('installHandoff').textContent = s.installingHandoff ? 'Installing\u2026' : 'Install Handoff';
+
+  const entering = s.pairing === 'enterCode';
+  $('handoff').textContent = old ? `Handoff ${s.status.pluginVersion} is too old. Install 0.8.0 or newer.` : text[state][0];
+  $('handoff').className = old ? 'bad' : text[state][1];
+  $('again').hidden = !paired || rePair || entering;
+  $('vpilotBody').hidden = needsHandoff || (paired && !rePair && !entering);
+  $('codeForm').hidden = !entering;
+  $('pairHelp').hidden = entering;
+  $('pair').hidden = entering;
+
+  const all = [...s.relayPhones.map((p) => ({ ...p, url: '/api/relay/remove', via: '' })), ...s.phones.map((p) => ({ ...p, url: '/api/phone/remove', via: ' through Tailscale' }))];
+  const none = all.length === 0;
+  const hasRelay = s.relay.state !== 'off';
+  const online = s.relay.state === 'online';
+  const joined = s.relay.joined && Date.now() - s.relay.joined.at < 120000 && !s.relay.code;
+  if (s.relay.code || joined) expired = false; else if (codeEnds) expired = true;
+  codeEnds = s.relay.code ? s.relay.code.expires : 0;
+  $('phoneState').textContent = none ? 'Not paired yet' : all.length === 1 ? '1 phone paired' : `${all.length} phones paired`;
+  $('phoneState').className = none ? 'bad' : 'ok';
+  $('joined').hidden = !joined;
+  if (joined) $('joined').textContent = `\u2713 Connected to your ${s.relay.joined.name === 'iPhone' ? 'iPhone' : 'phone'}`;
+  $('relayState').textContent = !hasRelay ? 'Remote access through the cloud relay is not set up in this version. You can use Tailscale below.'
+    : !online ? 'Connecting to the relay. Check this PC\'s internet connection.' : expired ? 'That code expired. Press the button for a new one.' : '';
+  $('relayState').hidden = !$('relayState').textContent;
+  $('relayNew').hidden = !hasRelay || !!s.relay.code;
+  $('relayNew').disabled = !online;
+  $('invite').hidden = !s.relay.code;
+  if (s.relay.code) {
+    if ($('relayQr').src !== s.relay.qr) $('relayQr').src = s.relay.qr;
+    $('relayCode').textContent = s.relay.code.code.replace(/(....)(?=.)/g, '$1 ');
+    $('appAddr').textContent = s.relay.appUrl.replace(/^https:\/\//, '');
+    countdown();
+  }
+  if (!hasRelay && !opened) $('tailscale').open = opened = true;
+  $('tailscale').querySelector('summary').textContent = hasRelay ? 'Use Tailscale instead of the relay' : 'Connect through Tailscale';
+  $('addr').textContent = s.address ? `With Tailscale on, scan this with the iPhone camera, or open ${s.address} in Safari.` : 'Tailscale is not signed in on this PC. Sign in from its icon near the clock.';
+  $('qr').hidden = !s.qr; if (s.qr && $('qr').src !== s.qr) $('qr').src = s.qr;
+  $('phoneCode').hidden = $('expiry').hidden = !s.phoneCode;
+  $('newCode').textContent = s.phoneCode ? 'New code' : 'Show a phone code';
+  if (s.phoneCode) {
+    $('phoneCode').textContent = s.phoneCode.code.replace(/(....)/, '$1 ');
+    $('expiry').textContent = minutes(s.phoneCode.expires);
+  }
+  const key = all.map((p) => p.id).join();
+  if ($('phones').dataset.key !== key) {
+    $('phones').dataset.key = key;
+    $('phones').replaceChildren(...all.map((p) => {
+      const li = document.createElement('li'); li.className = 'row';
+      const b = document.createElement('button'); b.className = 'quiet'; b.textContent = 'Remove';
+      b.onclick = () => { if (confirm('Remove this phone? It will need a new code to connect again.')) post(p.url, { id: p.id }, 'errPhone'); };
+      li.append(`${p.name}${p.tab ? ' (in the browser)' : ''}${p.via}, added ${new Date(p.pairedAt).toLocaleDateString()}`, b); return li;
+    }));
+  }
+  $('fp').textContent = s.fingerprint ? 'Trusted Handoff certificate: ' + s.fingerprint : 'No Handoff certificate is trusted yet.';
+}
+$('again').onclick = () => { rePair = true; refresh(); };
+$('pair').onclick = async () => { $('pair').disabled = true; $('code').value = ''; await post('/api/handoff/start', {}, 'errHandoff'); $('pair').disabled = false; $('code').focus(); };
+$('codeForm').onsubmit = async (e) => { e.preventDefault(); if (await post('/api/handoff/code', { code: $('code').value }, 'errHandoff')) { rePair = false; refresh(); } };
+$('relayNew').onclick = () => post('/api/relay/code', {}, 'errPhone');
+$('installHandoff').onclick = () => { $('installHandoff').disabled = true; post('/api/handoff/install', {}, 'errHandoff'); };
+$('update').onclick = () => { $('update').disabled = true; post('/api/update/install', {}, 'errUpdate'); };
+$('check').onclick = async () => { checking = true; $('checkResult').textContent = 'Checking\u2026'; await post('/api/update/check', {}, 'errUpdate'); checking = false; refresh(); };
+$('newCode').onclick = () => post('/api/phone/code', {}, 'errPhone');
+refresh(); setInterval(refresh, 1500); setInterval(countdown, 500);
