@@ -29,7 +29,9 @@ run(csc, ['-nologo', '-target:winexe', '-platform:anycpu', '-optimize+', `-win32
 
 // Licences of everything bundled inside the installer.
 const notices = [];
-for (const name of ['react', 'react-dom', 'scheduler', 'ws', 'qrcode-generator', 'jsqr']) {
+const inside = JSON.parse(fs.readFileSync(path.join(stage, 'app', 'bundled.json'), 'utf8'));
+fs.rmSync(path.join(stage, 'app', 'bundled.json'));
+for (const name of [...new Set(['react', 'react-dom', 'scheduler', 'jsqr', ...inside])].sort()) {
   const dir = path.join(root, 'node_modules', name);
   const p = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
   const file = fs.readdirSync(dir).find((f) => /^licen[cs]e/i.test(f));

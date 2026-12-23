@@ -45,6 +45,10 @@ export class FakeHandoff {
   }
   cast(m: unknown) { for (const ws of this.authed) ws.send(JSON.stringify(m)); }
   flightPlan() { return { type: 'flightPlan', simbriefCallsign: null, vatsimCallsign: this.callsign, vatsimOrigin: null, vatsimDestination: null, originMismatch: false, vatsimCidMismatch: false }; }
+  /** One of Handoff's once-a-second controller lists. */
+  controllers(list: [callsign: string, name: string | null, near: boolean][]) {
+    this.cast({ type: 'controllers', debug: null, controllers: list.map(([callsign, stationName, near]) => ({ callsign, stationName, frequency: 23725, isHighlighted: near, isCurrent: false, isPinned: false })) });
+  }
   setCallsign(c: string | null) { this.callsign = c; this.cast(this.flightPlan()); }
 
   private onMessage(ws: WebSocket, m: Record<string, unknown>) {

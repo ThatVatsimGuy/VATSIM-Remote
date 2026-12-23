@@ -22,7 +22,13 @@ export interface Status {
   supported: boolean;
   lastHandoffUpdate: number | null;
   operation: Operation | null;
+  /** Controllers that matter to this flight. Missing when the PC runs a version before 2.1. */
+  atc?: Controller[];
+  /** ATC alerts for the phone receiving this status. */
+  alerts?: { key: string; on: boolean; problem: string | null };
 }
+
+export interface Controller { callsign: string; name: string; frequency: string }
 
 export interface DisconnectRequest {
   type: 'disconnect';
@@ -30,6 +36,10 @@ export interface DisconnectRequest {
   /** serverTime of the newest status the phone holds. Stops a delayed press acting late. */
   asOf: number;
 }
+
+/** Switch ATC alerts on (with this phone's notification address) or off (null). */
+export interface AlertsRequest { type: 'alerts'; subscription: unknown }
+export type PhoneMessage = DisconnectRequest | AlertsRequest;
 
 export interface Rejected { type: 'rejected'; id: string; message: string }
 export type ServerMessage = Status | Rejected;

@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { SavedIdentity } from '../shared/secure.ts';
+import type { PushTarget } from './push.ts';
 
-export interface Phone { id: string; name: string; login: string; tokenHash: string; pairedAt: string }
+export interface Phone { id: string; name: string; login: string; tokenHash: string; pairedAt: string; push?: PushTarget }
 /** A phone paired through the cloud relay, known by its public keys. */
 export interface RelayPhone { id: string; name: string; sign: string; dh: string; pairedAt: string; expires: number;
   /** Paired in a browser tab, so it may ask for a one-time pass for its own Home Screen app. */
@@ -12,6 +13,8 @@ export interface RelayPhone { id: string; name: string; sign: string; dh: string
   replaces?: string;
   /** Has completed an encrypted connection at least once. */
   seen?: boolean;
+  /** Where to send ATC alerts, when they are on. */
+  push?: PushTarget;
 }
 export interface Data {
   deviceId: string;
@@ -20,6 +23,8 @@ export interface Data {
   relayPhones: RelayPhone[];
   /** This PC's own keys for the relay. */
   identity: SavedIdentity | null;
+  /** This PC's key for sending notifications. */
+  vapid: { publicKey: string; privateKey: string } | null;
 }
 
 /** Settings kept in the Windows user's private profile folder. No VATSIM login is ever stored. */
@@ -35,7 +40,7 @@ export class Store {
   }
 
   private empty(): Data {
-    return { deviceId: randomUUID(), handoff: null, phones: [], relayPhones: [], identity: null };
+    return { deviceId: randomUUID(), handoff: null, phones: [], relayPhones: [], identity: null, vapid: null };
   }
 
   private load(): Data {

@@ -40,10 +40,11 @@ export class RelayHost extends EventEmitter<{ change: [] }> {
   constructor(
     private readonly url: string,
     private readonly store: Store,
-    private readonly status: () => Status,
+    private readonly status: (phoneId: string) => Status,
     /** Runs a phone's disconnect request. Returns an error message, or null when it was sent. */
     private readonly onDisconnect: (m: unknown) => { id: string; error: string } | null,
     private readonly log: (s: string) => void,
+    private readonly onAlerts: (phone: RelayPhone, subscription: unknown) => void,
   ) { super(); }
 
   async start(): Promise<void> {
@@ -115,7 +116,7 @@ export class RelayHost extends EventEmitter<{ change: [] }> {
     });
     this.raw({ t: 'msg', to: conn, k: 'welcome', d: eph.pub });
     this.live.set(conn, { phoneId: phone.id, session, heard: Date.now() });
-    this.say(conn, this.status());
+    this.say(conn, this.status(phone.id));
   }
 
   private say(conn: string, m: RelaySecret): void {
@@ -135,6 +136,7 @@ export class RelayHost extends EventEmitter<{ change: [] }> {
     if (!phone) return;
     live.heard = Date.now();
     const type = (m as { type?: unknown } | null)?.type;
+    if (type === 'alerts') return this.onAlerts(phone, (m as { subscription?: unknown }).subscription ?? null);
     if (type === 'pass') return this.givePass(conn, phone);
     if (type === 'alive') {
       if (!phone.seen) {
@@ -161,7 +163,7 @@ export class RelayHost extends EventEmitter<{ change: [] }> {
   broadcast(): void {
     for (const [conn, l] of this.live) {
       if (Date.now() - l.heard > PHONE_SILENCE_MS) this.live.delete(conn);
-      else this.say(conn, this.status());
+      else this.say(conn, this.status(l.phoneId));
     }
   }
 

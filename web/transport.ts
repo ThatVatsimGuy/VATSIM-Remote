@@ -1,4 +1,4 @@
-import type { DisconnectRequest, ServerMessage } from '../shared/types.ts';
+import type { PhoneMessage, ServerMessage } from '../shared/types.ts';
 
 /** How the app reaches the PC: the cloud relay, or your own Tailscale network. */
 export interface Transport {
@@ -7,7 +7,7 @@ export interface Transport {
     /** Still linked to the relay, but the PC isn't there. */
     pcAway(): void;
     closed(why: 'lost' | 'notPaired' | 'refused'): void;
-  }): { send(m: DisconnectRequest): boolean; close(): void };
+  }): { send(m: PhoneMessage): boolean; close(): void };
   /** Returns an error message, or null on success. */
   pair(code: string): Promise<string | null>;
   /** A one-time pass arrived for this phone's Home Screen app. */

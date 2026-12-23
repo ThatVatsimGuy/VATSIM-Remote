@@ -2,8 +2,9 @@ import { EventEmitter } from 'node:events';
 import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import tls from 'node:tls';
 import WebSocket from 'ws';
-import type { HandoffState, Operation, Status } from '../shared/types.ts';
+import type { Controller, HandoffState, Operation, Status } from '../shared/types.ts';
 import type { Store } from './store.ts';
+import { AtcWatch, type AtcOptions } from './atc.ts';
 
 /** First Handoff release with disconnectNetwork (docs/protocol.md, 0.8.0). */
 const MIN_VERSION = [0, 8, 0] as const;
@@ -31,6 +32,7 @@ export interface HandoffOptions {
   settleMs: number;
   retryMs: number;
   livenessMs: number;
+  atc: AtcOptions;
 }
 
 type Msg = Record<string, unknown>;
@@ -41,7 +43,7 @@ export type PairingStep = 'idle' | 'enterCode';
  * Only three of its commands are ever sent: authenticate, ping
  * and disconnectNetwork.
  */
-export class HandoffClient extends EventEmitter<{ change: [] }> {
+export class HandoffClient extends EventEmitter<{ change: []; atc: [Controller[]] }> {
   state: HandoffState;
   pairing: PairingStep = 'idle';
   private ws: WebSocket | null = null;
@@ -59,10 +61,12 @@ export class HandoffClient extends EventEmitter<{ change: [] }> {
   private opTimer: NodeJS.Timeout | null = null;
   private stopped = false;
   private readonly live: NodeJS.Timeout;
+  private readonly atc: AtcWatch;
 
   constructor(private readonly store: Store, private readonly opt: HandoffOptions, private readonly log: (s: string) => void) {
     super();
     this.state = store.data.handoff ? 'offline' : 'notPaired';
+    this.atc = new AtcWatch(opt.atc, () => this.emit('change'), (c) => this.emit('atc', c));
     this.live = setInterval(() => this.checkAlive(), Math.max(200, opt.livenessMs / 3));
   }
 
@@ -83,6 +87,7 @@ export class HandoffClient extends EventEmitter<{ change: [] }> {
       callsign: online ? this.callsign ?? null : null,
       pluginVersion: this.pluginVersion, supported: supportsDisconnect(this.pluginVersion),
       lastHandoffUpdate: this.lastUpdate, operation: this.operation,
+      atc: online && this.callsign ? this.atc.near.slice(0, 12) : [],
     };
   }
 
@@ -147,6 +152,7 @@ export class HandoffClient extends EventEmitter<{ change: [] }> {
     this.authenticated = false;
     this.pairing = 'idle';
     this.callsign = undefined;
+    this.atc.reset();
     if (wasOnline) { this.state = 'offline'; this.log('Lost the connection to Handoff (vPilot closed?).'); }
     if (this.operation?.phase === 'waiting') {
       this.finish('unconfirmed', 'The link to vPilot dropped before it confirmed. Check the status before assuming you are offline.');
@@ -199,12 +205,16 @@ export class HandoffClient extends EventEmitter<{ change: [] }> {
         if (c !== null && typeof c !== 'string') return;
         if (c === this.callsign) return;
         this.callsign = c;
+        if (c === null) this.atc.reset();
         // A new VATSIM session makes the previous disconnect result out of date.
         if (c !== null && this.operation && this.operation.phase !== 'waiting') this.operation = null;
         this.settle();
         this.emit('change');
         return;
       }
+      case 'controllers':
+        if (typeof this.callsign === 'string') this.atc.update(m.controllers);
+        return;
       case 'subsystemStatus':
         if (typeof m.pluginVersion !== 'string' || m.pluginVersion === this.pluginVersion) return;
         this.pluginVersion = m.pluginVersion;

@@ -31,7 +31,22 @@ aside { margin-top: 12px; padding: 14px 16px; border-radius: 14px; background: #
 aside p { color: #ffd9d9; font-size: 16px; }
 aside button { margin: 8px 0 -8px -10px; padding: 10px; min-height: 44px; background: none; border: 0; color: #fff; font-size: 16px; font-weight: 600; font-family: inherit; text-decoration: underline; }
 
-footer { padding-top: 4px; }
+/* The red button stays in reach however long the page gets. */
+.dash footer { position: sticky; bottom: 0; padding: 12px 0 calc(env(safe-area-inset-bottom) + 16px); margin-bottom: calc(-1 * (env(safe-area-inset-bottom) + 16px)); background: linear-gradient(transparent, var(--navy) 14px); }
+
+.atc { margin-top: 12px; padding: 16px 20px; background: var(--panel); border-radius: 18px; }
+.atc h2 { font-size: 15px; font-weight: 400; color: var(--soft); }
+.atc p { font-size: 15px; color: var(--soft); margin-top: 6px; } .atc p.error { color: var(--bad); }
+.atc ol { list-style: none; margin: 4px 0 0; padding: 0; } .atc li { padding: 9px 0; } .atc li + li { border: 0; padding-top: 0; }
+.atc li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .atc li b { font-variant-numeric: tabular-nums; }
+.switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
+.atc h2 ~ .switch { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.switch button { flex: none; width: 56px; height: 34px; padding: 3px; border: 0; border-radius: 17px; background: #3b4a6b; transition: background .2s; position: relative; }
+.switch button::before { content: ''; position: absolute; inset: -8px; } /* easier to hit */
+.switch i { display: block; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.switch button[aria-checked=true] { background: #1f9d63; } .switch button[aria-checked=true] i { transform: translateX(22px); }
+.switch button:disabled { opacity: .55; }
+@media (prefers-reduced-motion: reduce) { .switch button, .switch i { transition: none; } }
 .red, .primary, .quiet { width: 100%; border: 0; border-radius: 16px; color: #fff; font-family: inherit; font-weight: 700; }
 .red { background: var(--red); min-height: 84px; font-size: 24px; letter-spacing: .04em; }
 .red:active { background: #b3202c; }

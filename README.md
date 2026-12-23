@@ -22,7 +22,8 @@
 
 - A big red **DISCONNECT** button that works on Wi-Fi and mobile data
 - Says DISCONNECTED only when vPilot itself has confirmed it
-- Live VATSIM, callsign, vPilot and PC status
+- **ATC alerts:** get a notification when a controller comes online near your flight, even with the app closed
+- Live VATSIM, callsign, vPilot and PC status, and which controllers are near you
 - Scan a QR code and your iPhone pairs by itself; no account, no VPN, nothing to configure
 - Encrypted between your iPhone and your PC, so the relay in the middle can't read or send commands
 - Opens no ports on your PC or router, and never asks for your VATSIM password

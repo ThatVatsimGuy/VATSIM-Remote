@@ -39,6 +39,15 @@ You only do this once. A phone stays paired as long as you open the app at least
 2. Turn off Wi-Fi on the iPhone and press **DISCONNECT**.
 3. Check that the iPhone says DISCONNECTED **and** that vPilot shows it is offline.
 
+## 5. Turn on ATC alerts (optional)
+
+1. Open VATSIM Remote from your **Home Screen**. iPhones don't allow notifications from a Safari tab.
+2. Switch on **Alert me about new ATC** and tap **Allow**. A test notification arrives.
+
+You are told when a control position (delivery to centre) that matters to your flight comes online while vPilot is connected.
+Handoff decides which ones matter, using your position and flight plan. Stations already online when you join VATSIM are in
+the list but don't send an alert. Alerts need your PC on and online, and iOS 16.4 or newer.
+
 ## Updating
 
 When a new version is out, VATSIM Remote tells you. Open it and press **Update now**. Pairings and settings are kept.

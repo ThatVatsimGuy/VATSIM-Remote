@@ -103,6 +103,8 @@ export function useRemote(transport: Transport, waitFor: Promise<unknown> | null
     }, ACK_MS);
   }, []);
 
+  const sendAlerts = useCallback((subscription: unknown) => conn.current?.send({ type: 'alerts', subscription }) ?? false, []);
+
   const pair = useCallback(async (code: string): Promise<string | null> => {
     const error = await transport.pair(code);
     if (error) return error;
@@ -111,5 +113,5 @@ export function useRemote(transport: Transport, waitFor: Promise<unknown> | null
     return null;
   }, [transport]);
 
-  return { link, status, lastUpdate, sending: sending !== null, problem, clearProblem: () => setProblem(null), disconnect, pair };
+  return { link, status, lastUpdate, sending: sending !== null, problem, clearProblem: () => setProblem(null), disconnect, pair, sendAlerts };
 }

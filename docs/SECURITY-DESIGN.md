@@ -9,7 +9,8 @@
 - **Relay login.** Each PC has its own address, made from its public key, and signs a one-time number to use it. A phone needs a token signed by the PC (30 days, renewed while in use) and must also prove it holds its private key.
 - **Commands.** Every connection gets new AES-256-GCM keys from ECDH P-256, using both long-term and one-time keys. Messages are numbered, so they can't be repeated, reordered or changed. A press more than 20 seconds late is ignored.
 - **Keys.** The iPhone's private keys are created as non-exportable. The PC's are in `%LOCALAPPDATA%\VATSIM-Remote`, protected by your Windows account.
-- **One command.** A phone can ask for status and for a disconnect. It can't run programs, open files, send chat or tune radios.
+- **ATC alerts.** Your PC sends notifications straight to your phone maker's notification service, encrypted for that one phone. The service can deliver them but not read them. The PC accepts only the known services of Apple, Google, Mozilla and Microsoft, so a phone can't make it contact anything else. Alerts are off until switched on.
+- **Two commands.** A phone can ask for status, for a disconnect, and to switch its own alerts on or off. It can't run programs, open files, send chat or tune radios.
 - **Handoff.** The PC accepts only the exact certificate it saw when you paired with Handoff.
 - **Updates.** Details are signed with an Ed25519 key and the installer must match its SHA-256. An update starts only when you press the button on the PC.
 

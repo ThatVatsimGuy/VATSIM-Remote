@@ -1,6 +1,11 @@
 # Version history
 
-## 2.0.0 - not released yet
+## 2.1.0
+
+- **ATC alerts:** your iPhone tells you when a controller comes online near your flight, even when the app is closed. Off until you switch it on.
+- See which controllers are near you, with their frequencies.
+
+## 2.0.0
 
 - One-click Windows installer with an uninstaller, shortcuts and a tray icon.
 - Works from anywhere without Tailscale, through an end-to-end encrypted relay. Tailscale is still supported.

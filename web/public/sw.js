@@ -30,3 +30,14 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(caches.match(url.href).then((r) => r ?? fetch(e.request)));
   }
 });
+
+// ATC alerts. The message was encrypted by your PC for this phone only.
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data.json(); } catch { /* still show something: iOS requires it */ }
+  e.waitUntil(self.registration.showNotification(m.title || 'VATSIM Remote', { body: m.body || '', tag: m.tag, icon: HOME + 'icon-192.png' }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((all) => all[0] ? all[0].focus() : self.clients.openWindow(HOME)));
+});

@@ -3,6 +3,9 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
+import https from 'node:https';
+import { createECDH, randomBytes } from 'node:crypto';
+import ece from 'http_ece';
 import { generateKeyPairSync, createHash, sign as edSign, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,9 +14,10 @@ import { WebSocket } from 'ws';
 import type { Frame, RelaySecret, Status } from '../shared/types.ts';
 import { issueToken, loginText, newEphemeral, newIdentity, openSession, pairingKeys, roomOf, seal, sign, unseal, type Identity, type Session, type Token } from '../shared/secure.ts';
 import { newer, readManifest } from '../server/update.ts';
+import { readTarget } from '../server/push.ts';
 import { FakeHandoff, makeCert } from './fakes.ts';
 
-const P = { relay: 43700, handoff: 43765, phone: 43800, setup: 43801, github: 43900 };
+const P = { relay: 43700, handoff: 43765, phone: 43800, setup: 43801, github: 43900, push: 43950 };
 const RELAY = `ws://127.0.0.1:${P.relay}`, APP = 'https://pilot.github.io', SETUP = `http://127.0.0.1:${P.setup}`;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vr-relay-'));
 const fake = new FakeHandoff();
@@ -21,6 +25,12 @@ let relay: ChildProcess, app: ChildProcess, github: Server, me: Identity, pair: 
 const update = generateKeyPairSync('ed25519');
 const files: Record<string, Buffer> = {};
 let latest: unknown = null;
+/** Stands in for Apple's notification service, and opens messages with the phone's own key. */
+const box = createECDH('prime256v1'); box.generateKeys();
+const boxAuth = randomBytes(16);
+const subscription = { endpoint: `https://localhost:${P.push}/phone`, keys: { p256dh: box.getPublicKey().toString('base64url'), auth: boxAuth.toString('base64url') } };
+let pushServer: https.Server, pushAnswer = 201;
+const pushed: { title: string; body: string; auth: string; ttl: string }[] = [];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(fn: () => T | Promise<T>, what: string, ms = 15_000): Promise<NonNullable<T>> {
@@ -94,16 +104,23 @@ before(async () => {
     if (q.url === '/repos/pilot/vatsim-remote/releases/latest') { r.statusCode = latest ? 200 : 404; r.end(JSON.stringify(latest ?? {})); return; }
     const f = files[q.url!.slice(1)]; r.statusCode = f ? 200 : 404; r.end(f);
   }).listen(P.github, '127.0.0.1');
+  const pushId = await makeCert('localhost');
+  fs.writeFileSync(path.join(dir, 'ca.pem'), pushId.cert);
+  pushServer = https.createServer(pushId, async (q, r) => {
+    const parts: Buffer[] = []; for await (const c of q) parts.push(c as Buffer);
+    if (pushAnswer < 300) pushed.push({ ...JSON.parse(ece.decrypt(Buffer.concat(parts), { version: 'aes128gcm', privateKey: box, authSecret: boxAuth.toString('base64url') }).toString()), auth: q.headers.authorization, ttl: q.headers.ttl });
+    r.statusCode = pushAnswer; r.end();
+  }).listen(P.push, '127.0.0.1');
   relay = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '-c', 'relay/wrangler.jsonc', '--ip', '127.0.0.1', '--port', `${P.relay}`, '--var', `APP_ORIGINS:${APP}`, '--persist-to', dir, '--show-interactive-dev-session=false'], { stdio: 'ignore', detached: process.platform !== 'win32', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' } });
   await until(async () => (await fetch(`http://127.0.0.1:${P.relay}/health`)).ok, 'relay', 60_000);
-  app = spawn(process.execPath, ['app/server.mjs'], { stdio: 'ignore', env: { ...process.env, VR_DATA_DIR: dir, VR_PHONE_PORT: `${P.phone}`, VR_SETUP_PORT: `${P.setup}`, VR_HANDOFF_PORT: `${P.handoff}`, VR_RELAY_URL: RELAY, VR_APP_URL: `${APP}/VATSIM-Remote/`, VR_VERSION: '2.0.0', VR_CODE_MS: '4000',
+  app = spawn(process.execPath, ['app/server.mjs'], { stdio: 'ignore', env: { ...process.env, VR_DATA_DIR: dir, VR_PHONE_PORT: `${P.phone}`, VR_SETUP_PORT: `${P.setup}`, VR_HANDOFF_PORT: `${P.handoff}`, VR_RELAY_URL: RELAY, VR_APP_URL: `${APP}/VATSIM-Remote/`, VR_VERSION: '2.0.0', VR_CODE_MS: '4000', VR_ATC_LEARN_MS: '500', VR_ATC_GROUP_MS: '250', VR_TEST_PUSH_HOST: `localhost:${P.push}`, NODE_EXTRA_CA_CERTS: path.join(dir, 'ca.pem'),
     VR_REPOSITORY: 'pilot/vatsim-remote', VR_GITHUB_API: `http://127.0.0.1:${P.github}`, VR_UPDATE_KEY: update.publicKey.export({ type: 'spki', format: 'der' }).toString('base64') } });
   await until(async () => (await state()).relay.state === 'online', 'PC on relay');
   await admin('/api/handoff/start'); await admin('/api/handoff/code', { code: '123456' });
   me = await newIdentity(false);
 });
 after(async () => {
-  app?.kill(); github?.close(); await fake.stop();
+  app?.kill(); github?.close(); pushServer?.close(); await fake.stop();
   try { if (process.platform === 'win32') spawn('taskkill', ['/pid', `${relay.pid}`, '/T', '/F']); else process.kill(-relay.pid!); } catch {}
   await sleep(500); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   setTimeout(() => process.exit(), 500).unref();
@@ -128,6 +145,53 @@ test('an iPhone disconnects vPilot through the relay, confirmed by vPilot', asyn
   await until(() => p.status?.operation?.phase === 'confirmed' && p.status.vatsim === 'disconnected', 'confirmed');
   assert.equal(disconnects() - n, 1);
   p.w.ws.close(); fake.setCallsign('BAW123');
+});
+
+test('ATC alerts: only new, nearby control positions, encrypted for this phone', async () => {
+  const p = await Phone.open(); await until(() => p.status?.vatsim === 'connected', 'status');
+  assert.equal(p.status!.alerts!.on, false, 'off until asked for');
+  const list: [string, string | null, boolean][] = [['EGLL_GND', 'Heathrow Ground', true], ['EDDF_TWR', 'Frankfurt Tower', false]];
+  fake.controllers(list);
+  await until(() => p.status?.atc?.length === 1, 'list');
+  assert.deepEqual(p.status!.atc![0], { callsign: 'EGLL_GND', name: 'Heathrow Ground', frequency: '123.725' });
+  await sleep(600);
+  fake.controllers([...list, ['EGKK_TWR', 'Gatwick Tower', true]]); await sleep(500);
+  assert.equal(pushed.length, 0, 'nothing is sent while alerts are off');
+
+  await p.say({ type: 'alerts', subscription });
+  await until(() => p.status?.alerts?.on, 'on');
+  assert.equal(pushed.length, 1); assert.equal(pushed[0]!.title, 'ATC alerts are on'); assert.match(pushed[0]!.auth, /^vapid t=/);
+
+  list.push(['EGKK_TWR', 'Gatwick Tower', true]);
+  list.push(['EGLL_TWR', 'Heathrow Tower', true], ['EGLL_ATIS', 'Heathrow ATIS', true], ['ABC_OBS', null, true], ['LFPG_TWR', 'De Gaulle Tower', false]);
+  fake.controllers(list); fake.controllers(list);
+  await until(() => pushed.length === 2, 'alert');
+  assert.equal(pushed[1]!.title, 'Heathrow Tower is online'); assert.equal(pushed[1]!.body, 'EGLL_TWR, 123.725'); assert.equal(pushed[1]!.ttl, '600');
+
+  fake.controllers(list.filter((x) => x[0] !== 'EGLL_TWR')); fake.controllers(list); await sleep(500);
+  assert.equal(pushed.length, 2, 'a short drop-out is not news');
+  list.push(['EGLL_APP', null, true], ['LON_S_CTR', 'London Control', true]);
+  fake.controllers(list); await until(() => pushed.length === 3, 'group');
+  assert.equal(pushed[2]!.title, '2 controllers came online'); assert.equal(pushed[2]!.body, 'EGLL_APP, London Control');
+
+  fake.setCallsign(null); await until(() => p.status?.atc?.length === 0, 'cleared when offline');
+  fake.setCallsign('BAW123'); fake.controllers(list); await sleep(400);
+  assert.equal(pushed.length, 3, 'stations already online when you join are not news');
+  await sleep(300);
+  pushAnswer = 410; list.push(['EGSS_TWR', 'Stansted Tower', true]); fake.controllers(list);
+  await until(() => p.status?.alerts && !p.status.alerts.on && /turned off/.test(p.status.alerts.problem ?? ''), 'notifications switched off in iOS');
+  pushAnswer = 201;
+  await p.say({ type: 'alerts', subscription }); await until(() => p.status?.alerts?.on, 'on again');
+  await p.say({ type: 'alerts', subscription: null }); await until(() => p.status?.alerts?.on === false, 'off');
+  const n = pushed.length; list.push(['EGGW_TWR', 'Luton Tower', true]); fake.controllers(list); await sleep(500); assert.equal(pushed.length, n);
+  p.w.ws.close();
+});
+
+test('the PC sends notifications only to real notification services', () => {
+  const at = (endpoint: string) => readTarget({ ...subscription, endpoint });
+  assert.ok(at('https://web.push.apple.com/abc') && at('https://fcm.googleapis.com/fcm/send/x'));
+  for (const bad of ['http://web.push.apple.com/a', 'https://evil.example/', 'https://push.apple.com.evil.example/', 'https://evilpush.apple.com.co/', 'https://xpush.apple.com/', 'https://192.168.1.1/', 'https://user@web.push.apple.com/', 'nonsense']) assert.equal(at(bad), null, bad);
+  assert.equal(readTarget(null), null); assert.equal(readTarget({ endpoint: 'https://web.push.apple.com/a', keys: { p256dh: 'AA', auth: 'AA' } }), null);
 });
 
 test('replayed, altered and late messages do nothing', async () => {

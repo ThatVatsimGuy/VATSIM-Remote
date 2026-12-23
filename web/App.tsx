@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Status } from '../shared/types.ts';
+import { Atc } from './Atc.tsx';
 import { Pair } from './Pair.tsx';
 import { direct } from './transport.ts';
 import { relayTransport } from './relayTransport.ts';
@@ -99,6 +100,7 @@ export function App() {
         </ul>
       {notice && <aside role="alert"><b>{notice.title}</b><p>{notice.message}</p>
         {canDismiss && <button onClick={() => { if (problem) r.clearProblem(); else setDismissed(op!.id); }}>Dismiss</button>}</aside>}
+        {status?.alerts && <Atc status={status} send={r.sendAlerts} />}
         <p className="when">Last updated: {ago(r.lastUpdate, now).toLowerCase()}</p>
       </div>
       <footer>

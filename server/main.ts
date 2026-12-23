@@ -7,10 +7,11 @@ import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import qrcode from 'qrcode-generator';
-import type { DisconnectRequest, ServerMessage } from '../shared/types.ts';
+import type { DisconnectRequest, ServerMessage, Status } from '../shared/types.ts';
 import { HandoffClient } from './handoff.ts';
 import { Store, type Phone } from './store.ts';
 import { RelayHost } from './relay.ts';
+import { Notifier } from './push.ts';
 import { Updater } from './update.ts';
 import { HandoffInstaller } from './handoffInstall.ts';
 import config from '../config.json';
@@ -53,6 +54,7 @@ const store = new Store(dataDir);
 const handoff = new HandoffClient(store, {
   port: handoffPort, operationTimeoutMs: Number(env.VR_OPERATION_MS ?? 60_000),
   settleMs: Number(env.VR_SETTLE_MS ?? 8000), retryMs: 3000, livenessMs: Number(env.VR_LIVENESS_MS ?? 12_000),
+  atc: { learnMs: Number(env.VR_ATC_LEARN_MS ?? 30_000), groupMs: Number(env.VR_ATC_GROUP_MS ?? 8000), blipMs: 10 * 60_000 },
 }, log);
 
 /** The only command a phone can give, checked the same way whichever route it came by. */
@@ -67,7 +69,11 @@ function phoneCommand(m: unknown): { id: string; error: string } | null {
 
 const relayUrl = (env.VR_RELAY_URL ?? config.relayUrl).replace(/^http/, 'ws').replace(/\/$/, '');
 const appUrl = env.VR_APP_URL ?? config.appUrl;
-const relay = new RelayHost(relayUrl && appUrl ? relayUrl : '', store, () => handoff.status(), phoneCommand, log);
+const notifier = new Notifier(store, appUrl || 'https://github.com/ThatVatsimGuy/VATSIM-Remote', log, () => broadcast());
+handoff.on('atc', (c) => notifier.announce(c));
+/** What one phone sees: the shared status, plus its own alert switch. */
+const statusFor = (phoneId: string): Status => ({ ...handoff.status(), alerts: notifier.state(phoneId) });
+const relay = new RelayHost(relayUrl && appUrl ? relayUrl : '', store, statusFor, phoneCommand, log, (phone, s) => void notifier.set(phone, s));
 const updater = new Updater({ repository: env.VR_REPOSITORY ?? config.repository, updateKey: env.VR_UPDATE_KEY ?? config.updateKey, version: env.VR_VERSION ?? pkg.version, dir: dataDir, log });
 const handoffInstaller = new HandoffInstaller(dataDir, log);
 
@@ -199,13 +205,18 @@ phoneServer.on('upgrade', (req, socket, head) => {
       let m: unknown;
       try { m = JSON.parse(raw.toString()); } catch { return; }
       if (!store.data.phones.some((p) => p.id === phone.id)) { ws.close(); return; }
+      if ((m as { type?: unknown } | null)?.type === 'alerts') {
+        const known = store.data.phones.find((p) => p.id === phone.id);
+        if (known) void notifier.set(known, (m as { subscription?: unknown }).subscription ?? null);
+        return;
+      }
       const failed = phoneCommand(m);
       if (failed) say(ws, { type: 'rejected', id: failed.id, message: failed.error });
     });
-    say(ws, handoff.status());
+    say(ws, statusFor(phone.id));
   });
 });
-const broadcast = () => { const s = handoff.status(); for (const ws of sockets.keys()) say(ws, s); relay.broadcast(); };
+function broadcast(): void { for (const [ws, id] of sockets) say(ws, statusFor(id)); relay.broadcast(); }
 handoff.on('change', broadcast);
 setInterval(broadcast, HEARTBEAT_MS);
 
